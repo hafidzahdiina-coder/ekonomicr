@@ -1,12 +1,9 @@
 export interface StudentQuestionDetail {
   no: number;
   trackLabel: string;
-  pdfNumber?: number;
   topic: string;
   prompt: string;
   studentAnswer: string;
-  correctAnswer?: string;
-  rubricNote?: string;
   status: 'Benar' | 'Sebagian' | 'Salah' | 'Kosong';
 }
 
@@ -104,8 +101,6 @@ export function downloadStudentResultHTML(record: StudentResultRecord): void {
       ? '#BE123C;background:#FFE4E6;border-color:#FDA4AF'
       : '#B45309;background:#FEF3C7;border-color:#FCD34D';
 
-  const hasKeys = record.details.some((d) => Boolean(d.correctAnswer));
-
   const rowsHtml = record.details
     .map((d) => {
       const rowColor =
@@ -114,21 +109,12 @@ export function downloadStudentResultHTML(record: StudentResultRecord): void {
           : d.status === 'Sebagian'
           ? '#B45309;background:#FFFBEB'
           : '#BE123C;background:#FFF1F2';
-      const pdfTag = typeof d.pdfNumber === 'number' ? ` #${d.pdfNumber}` : '';
-      const keyCell = hasKeys
-        ? `<td style="color:#065F46;font-weight:600;">${escapeHtml(d.correctAnswer ?? '-')}${
-            d.rubricNote
-              ? `<br><small style="color:#475569;font-weight:400;">${escapeHtml(d.rubricNote)}</small>`
-              : ''
-          }</td>`
-        : '';
       return `
         <tr>
           <td style="text-align:center;font-weight:700;">${d.no}</td>
-          <td>${escapeHtml(d.trackLabel)}${pdfTag}<br><small style="color:#64748B;">${escapeHtml(d.topic)}</small></td>
+          <td>${escapeHtml(d.trackLabel)}<br><small style="color:#64748B;">${escapeHtml(d.topic)}</small></td>
           <td>${escapeHtml(d.prompt || '-')}</td>
           <td>${escapeHtml(d.studentAnswer)}</td>
-          ${keyCell}
           <td style="text-align:center;"><span style="display:inline-block;padding:4px 10px;border-radius:10px;font-weight:700;font-size:12px;color:${rowColor};">${escapeHtml(d.status)}</span></td>
         </tr>`;
     })
@@ -177,20 +163,14 @@ export function downloadStudentResultHTML(record: StudentResultRecord): void {
       <div class="box"><small>Durasi Pengerjaan</small><strong>${escapeHtml(formatDuration(record.durationUsedSec))}</strong></div>
     </div>
 
-    <h2 style="font-size:18px;margin:0 0 8px;">Rincian Jawaban${hasKeys ? ' &amp; Kunci Pembahasan' : ''} Per Soal</h2>
-    ${
-      hasKeys
-        ? ''
-        : '<p style="margin:0 0 12px;font-size:13px;color:#64748B;">Catatan: Daftar nomor naskah dan kunci jawaban hanya tersedia melalui Mode Guru.</p>'
-    }
+    <h2 style="font-size:18px;margin:0 0 8px;">Rincian Jawaban Per Soal</h2>
     <table>
       <thead>
         <tr>
           <th style="width:45px;text-align:center;">No</th>
           <th style="width:165px;">Kelas &amp; Topik</th>
           <th>Pertanyaan</th>
-          <th style="width:160px;">Jawaban Siswa</th>
-          ${hasKeys ? '<th style="width:200px;">Kunci &amp; Pembahasan</th>' : ''}
+          <th style="width:180px;">Jawaban Siswa</th>
           <th style="width:95px;text-align:center;">Status</th>
         </tr>
       </thead>

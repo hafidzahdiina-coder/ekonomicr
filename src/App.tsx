@@ -1,27 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
-  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Download,
-  Eye,
-  EyeOff,
   FileText,
-  KeyRound,
-  Lock,
-  LogOut,
   Maximize2,
   Printer,
   RotateCcw,
   ShieldAlert,
-  ShieldCheck,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -29,7 +22,6 @@ import {
   ExamPresetId,
   PublicQuestionItem,
   shuffleArray,
-  TeacherQuestionItem,
 } from './data/questions';
 import { MathText } from './components/MathText';
 import { MathGraph } from './components/MathGraph';
@@ -53,24 +45,12 @@ interface ActiveQuestion extends PublicQuestionItem {
   shuffledOptions: PublicQuestionItem['options'];
 }
 
-interface TeacherBankResponse {
-  presets: {
-    remedial_xi_soshum: TeacherQuestionItem[];
-    remedial_x_ekonomi: TeacherQuestionItem[];
-  };
-  remedialNumbers: {
-    xi_soshum: number[];
-    x_ekonomi: number[];
-  };
-}
-
 interface GradeApiResponse {
   score: number;
   earnedPoints: number;
   totalQuestions: number;
   status: 'LULUS' | 'BELUM LULUS' | 'DISKUALIFIKASI';
   details: StudentQuestionDetail[];
-  isTeacher?: boolean;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -188,20 +168,6 @@ export default function App() {
   const [latestRecord, setLatestRecord] = useState<StudentResultRecord | null>(null);
   const [viewingRecord, setViewingRecord] = useState<StudentResultRecord | null>(null);
 
-  // Teacher mode state (token strictly in React memory, never in localStorage/sessionStorage)
-  const [teacherToken, setTeacherToken] = useState<string | null>(null);
-  const [teacherConfigured, setTeacherConfigured] = useState<boolean | null>(null);
-  const [teacherEnvConfigured, setTeacherEnvConfigured] = useState(false);
-  const [showTeacherModal, setShowTeacherModal] = useState(false);
-  const [showTeacherPanel, setShowTeacherPanel] = useState(false);
-  const [teacherTab, setTeacherTab] = useState<ExamPresetId>('remedial_xi_soshum');
-  const [teacherBank, setTeacherBank] = useState<TeacherBankResponse | null>(null);
-  const [passcodeInput, setPasscodeInput] = useState('');
-  const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
-  const [showPasscodeText, setShowPasscodeText] = useState(false);
-  const [teacherAuthError, setTeacherAuthError] = useState('');
-  const [isAuthenticatingTeacher, setIsAuthenticatingTeacher] = useState(false);
-
   const lastViolationAtRef = useRef(0);
   const graceUntilRef = useRef(0);
   const wasFullscreenRef = useRef(false);
@@ -214,7 +180,6 @@ export default function App() {
   const selectedPresetRef = useRef<ExamPresetId>(selectedPreset);
   const studentNameRef = useRef(studentName);
   const attemptCountRef = useRef(attemptCount);
-  const teacherTokenRef = useRef<string | null>(teacherToken);
   const violationsRef = useRef(violations);
   const preloadedQuestionsRef = useRef<Partial<Record<ExamPresetId, PublicQuestionItem[]>>>({});
 
@@ -224,7 +189,6 @@ export default function App() {
   selectedPresetRef.current = selectedPreset;
   studentNameRef.current = studentName;
   attemptCountRef.current = attemptCount;
-  teacherTokenRef.current = teacherToken;
   violationsRef.current = violations;
 
   useEffect(() => {
@@ -240,7 +204,7 @@ export default function App() {
           preloadedQuestionsRef.current[presetId] = data.questions;
         }
       } catch {
-        // Silent background warmup; startNewExam will handle errors visibly if still unreachable
+        // Silent background warmup; startNewExam will surface errors if still unreachable
       }
     };
     void warmPreset('remedial_xi_soshum');
@@ -284,153 +248,6 @@ export default function App() {
     wasFullscreenRef.current = false;
   }, []);
 
-  const fetchTeacherQuestions = useCallback(async (token: string): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/teacher/questions', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          setTeacherToken(null);
-          setTeacherBank(null);
-          setShowTeacherPanel(false);
-        }
-        return false;
-      }
-      const data = (await res.json()) as TeacherBankResponse;
-      setTeacherBank(data);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  const openTeacherModal = useCallback(async () => {
-    soundFX.playPop();
-    if (teacherToken) {
-      if (!teacherBank) {
-        const ok = await fetchTeacherQuestions(teacherToken);
-        if (!ok) {
-          setShowTeacherModal(true);
-          return;
-        }
-      }
-      setShowTeacherPanel((prev) => !prev);
-      return;
-    }
-
-    setTeacherAuthError('');
-    setPasscodeInput('');
-    setConfirmPasscodeInput('');
-    setShowPasscodeText(false);
-    setShowTeacherModal(true);
-
-    try {
-      const res = await fetch('/api/teacher/status');
-      if (res.ok) {
-        const data = (await res.json()) as {
-          configured: boolean;
-          envConfigured: boolean;
-        };
-        setTeacherConfigured(data.configured);
-        setTeacherEnvConfigured(data.envConfigured);
-      } else {
-        setTeacherConfigured(true);
-      }
-    } catch {
-      setTeacherConfigured(true);
-    }
-  }, [teacherToken, teacherBank, fetchTeacherQuestions]);
-
-  const handleTeacherSetupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = passcodeInput.trim();
-    if (code.length < 4 || code.length > 64) {
-      setTeacherAuthError('Passcode guru minimal 4 karakter dan maksimal 64 karakter.');
-      return;
-    }
-    if (code !== confirmPasscodeInput.trim()) {
-      setTeacherAuthError('Konfirmasi passcode tidak cocok. Coba ketik ulang ya.');
-      return;
-    }
-
-    setIsAuthenticatingTeacher(true);
-    setTeacherAuthError('');
-    try {
-      const res = await fetch('/api/teacher/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: code }),
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setTeacherAuthError(data.error ?? 'Gagal mengatur passcode guru.');
-        if (res.status === 403) {
-          setTeacherConfigured(true);
-        }
-        return;
-      }
-
-      setTeacherToken(data.token);
-      setTeacherConfigured(true);
-      await fetchTeacherQuestions(data.token);
-      setShowTeacherModal(false);
-      setShowTeacherPanel(true);
-      setPasscodeInput('');
-      setConfirmPasscodeInput('');
-      soundFX.playTing();
-    } catch {
-      setTeacherAuthError('Tidak dapat menghubungi server. Coba beberapa saat lagi.');
-    } finally {
-      setIsAuthenticatingTeacher(false);
-    }
-  };
-
-  const handleTeacherLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = passcodeInput.trim();
-    if (!code) {
-      setTeacherAuthError('Masukkan passcode guru terlebih dahulu.');
-      return;
-    }
-
-    setIsAuthenticatingTeacher(true);
-    setTeacherAuthError('');
-    try {
-      const res = await fetch('/api/teacher/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: code }),
-      });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setTeacherAuthError(data.error ?? 'Passcode guru salah.');
-        if (res.status === 409) {
-          setTeacherConfigured(false);
-        }
-        return;
-      }
-
-      setTeacherToken(data.token);
-      await fetchTeacherQuestions(data.token);
-      setShowTeacherModal(false);
-      setShowTeacherPanel(true);
-      setPasscodeInput('');
-      soundFX.playTing();
-    } catch {
-      setTeacherAuthError('Tidak dapat menghubungi server. Coba beberapa saat lagi.');
-    } finally {
-      setIsAuthenticatingTeacher(false);
-    }
-  };
-
-  const handleLockTeacherMode = () => {
-    soundFX.playPop();
-    setTeacherToken(null);
-    setTeacherBank(null);
-    setShowTeacherPanel(false);
-  };
-
   const submitExamToServer = useCallback(
     async (isDisqualified: boolean, finalViolationCount?: number) => {
       if (submittingRef.current) return;
@@ -447,18 +264,13 @@ export default function App() {
       const currentQuestions = questionsRef.current;
 
       try {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-        if (teacherTokenRef.current) {
-          headers.Authorization = `Bearer ${teacherTokenRef.current}`;
-        }
-
         const graded = await fetchJsonWithRetry<GradeApiResponse>(
           '/api/exam/grade',
           {
             method: 'POST',
-            headers,
+            headers: {
+              'Content-Type': 'application/json',
+            },
             body: JSON.stringify({
               presetId: selectedPresetRef.current,
               orderedUids: currentQuestions.map((q) => q.uid),
@@ -659,7 +471,6 @@ export default function App() {
       setAnswers({});
       setViolations(0);
       setShowWarningModal(false);
-      setShowTeacherPanel(false);
       setViewingRecord(null);
       setLimitHint('');
       setSecondsLeft(activePresetObj.durationMinutes * 60);
@@ -754,11 +565,6 @@ export default function App() {
     ? 'Mantap jiwa! Semua soal udah keisi, tinggal cek ulang & kumpulkan!'
     : 'Baca tabel & wacana dengan teliti ya, pasti bisa!';
 
-  const teacherQuestionsList = useMemo(() => {
-    if (!teacherBank) return [];
-    return teacherBank.presets[teacherTab] ?? [];
-  }, [teacherBank, teacherTab]);
-
   return (
     <div className="min-h-screen bg-[#FFFDF7] text-slate-800 flex flex-col">
       {/* Top Bar */}
@@ -801,30 +607,6 @@ export default function App() {
             </div>
           ) : (
             <div className="flex items-center gap-2.5 shrink-0">
-              {phase === 'welcome' && (
-                <button
-                  type="button"
-                  onClick={() => void openTeacherModal()}
-                  className={`bouncy-btn px-3.5 py-2 rounded-xl border-2 font-display font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 cursor-pointer ${
-                    teacherToken
-                      ? 'bg-emerald-100 border-emerald-300 text-emerald-900 hover:bg-emerald-200'
-                      : 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200'
-                  }`}
-                >
-                  {teacherToken ? (
-                    <>
-                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                      <span>{showTeacherPanel ? 'Tutup Panel Guru' : 'Panel Guru (KJ)'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="w-4 h-4 text-amber-800" />
-                      <span>Mode Guru</span>
-                    </>
-                  )}
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={toggleMute}
@@ -855,8 +637,8 @@ export default function App() {
                       Ayo Taklukkan Ujian Ekonomi Tanpa Ngantuk!
                     </h1>
                     <p className="text-slate-600 text-sm sm:text-base max-w-2xl leading-relaxed">
-                      Siap menguasai ketenagakerjaan, pendapatan nasional, kesenjangan, kelangkaan,
-                      keseimbangan pasar, dan literasi keuangan? Target KKM-nya{' '}
+                      Siap menguasai ketenagakerjaan, pendapatan nasional, keseimbangan pasar,
+                      kelangkaan, dan literasi keuangan? Target KKM-nya{' '}
                       <strong className="text-emerald-700">78</strong> ya! Kucing Mochi bakal nemenin
                       kamu sampai dapat sertifikat kelulusan resmi.
                     </p>
@@ -870,165 +652,6 @@ export default function App() {
                   </div>
                 </div>
               </div>
-
-              {/* Teacher-Only Question Bank & Answer Key Panel (Rendered ONLY after passcode auth) */}
-              {teacherToken && teacherBank && showTeacherPanel && (
-                <section
-                  aria-label="Panel Khusus Guru"
-                  className="bg-white border-3 border-emerald-300 rounded-3xl p-5 sm:p-7 space-y-5 shadow-sm"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-emerald-100 pb-4">
-                    <div>
-                      <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 mb-1">
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>AKSES KHUSUS GURU TERVERIFIKASI</span>
-                      </div>
-                      <h2 className="font-display font-bold text-xl sm:text-2xl text-slate-900 flex items-center gap-2">
-                        <BookOpen className="w-5 h-5 text-emerald-600" />
-                        <span>Daftar Soal Pilihan &amp; Kunci Jawaban (KJ)</span>
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Hanya terlihat selama Mode Guru aktif. Token sesi hanya tersimpan sementara di memori tab ini.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowTeacherPanel(false)}
-                        className="bouncy-btn px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
-                      >
-                        Sembunyikan Panel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleLockTeacherMode}
-                        className="bouncy-btn px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-800 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Kunci &amp; Keluar Mode Guru</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Class tabs inside Teacher Panel */}
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFX.playPop();
-                        setTeacherTab('remedial_xi_soshum');
-                      }}
-                      className={`bouncy-btn px-4 py-2.5 rounded-2xl border-2 font-display font-bold text-sm cursor-pointer ${
-                        teacherTab === 'remedial_xi_soshum'
-                          ? 'bg-amber-200 border-amber-400 text-slate-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
-                      }`}
-                    >
-                      XI Soshum ({teacherBank.presets.remedial_xi_soshum.length} Soal)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFX.playPop();
-                        setTeacherTab('remedial_x_ekonomi');
-                      }}
-                      className={`bouncy-btn px-4 py-2.5 rounded-2xl border-2 font-display font-bold text-sm cursor-pointer ${
-                        teacherTab === 'remedial_x_ekonomi'
-                          ? 'bg-sky-200 border-sky-400 text-slate-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
-                      }`}
-                    >
-                      Kelas X Ekonomi ({teacherBank.presets.remedial_x_ekonomi.length} Soal)
-                    </button>
-                  </div>
-
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-emerald-950">
-                    <strong>Nomor Soal PDF Terpilih:</strong>{' '}
-                    No.{' '}
-                    {(teacherTab === 'remedial_xi_soshum'
-                      ? teacherBank.remedialNumbers.xi_soshum
-                      : teacherBank.remedialNumbers.x_ekonomi
-                    ).join(', ')}
-                  </div>
-
-                  <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-                    {teacherQuestionsList.map((q, idx) => {
-                      const keyDisplay =
-                        q.type === 'isian_singkat'
-                          ? q.correctOptionIds[0]
-                          : q.correctOptionIds
-                              .map((id) => {
-                                const text = q.options.find((o) => o.id === id)?.text ?? id;
-                                return q.type === 'benar_salah' ? text : `${id}. ${text}`;
-                              })
-                              .join(' | ');
-
-                      return (
-                        <div
-                          key={q.uid}
-                          className="p-4 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-2"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                            <span className="text-sky-700">
-                              Urutan #{idx + 1} · PDF #{q.pdfNumber} · {q.topic}
-                            </span>
-                            <span className="text-slate-500 uppercase">
-                              {q.type === 'pg'
-                                ? 'PG'
-                                : q.type === 'pg_kompleks'
-                                ? `PG Kompleks (${q.selectCount})`
-                                : q.type === 'benar_salah'
-                                ? 'Benar / Salah'
-                                : 'Isian Singkat'}
-                            </span>
-                          </div>
-
-                          {q.stimulus?.title && (
-                            <div className="text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl px-3 py-2">
-                              Wacana/Stimulus: {q.stimulus.title}
-                            </div>
-                          )}
-
-                          <div className="text-sm font-semibold text-slate-900 whitespace-pre-line">
-                            <MathText text={q.prompt} />
-                          </div>
-
-                          {q.options.length > 0 && (
-                            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                              {q.options.map((opt) => {
-                                const isCorrect = q.correctOptionIds.includes(opt.id);
-                                return (
-                                  <li
-                                    key={opt.id}
-                                    className={`px-3 py-1.5 rounded-xl border ${
-                                      isCorrect
-                                        ? 'bg-emerald-100 border-emerald-300 text-emerald-950 font-bold'
-                                        : 'bg-white border-slate-200 text-slate-600'
-                                    }`}
-                                  >
-                                    {q.type === 'benar_salah' ? '' : `${opt.id}. `}
-                                    <MathText text={opt.text} />
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          )}
-
-                          <div className="text-xs font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
-                            Kunci Jawaban (KJ): <MathText text={keyDisplay} />
-                            {q.rubricNote && (
-                              <span className="block font-normal text-slate-700 mt-0.5">
-                                {q.rubricNote}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 {/* Form & Track Selection */}
@@ -1114,7 +737,7 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Rules & Teacher Access Info Panel */}
+                {/* Rules & Tips Panel */}
                 <div className="lg:col-span-5 space-y-4">
                   <div className="bg-pink-50 border-2 border-pink-200 rounded-3xl p-5 space-y-3">
                     <h2 className="font-display font-bold text-lg text-rose-900 flex items-center gap-2">
@@ -1129,16 +752,16 @@ export default function App() {
                     </ul>
                   </div>
 
-                  <div className="bg-emerald-50 border-2 border-emerald-200 rounded-3xl p-5 space-y-3">
+                  <div className="bg-emerald-50 border-2 border-emerald-200 rounded-3xl p-5 space-y-2.5">
                     <h2 className="font-display font-bold text-lg text-emerald-900 flex items-center gap-2">
-                      <Lock className="w-5 h-5 text-emerald-700" />
-                      <span>Keamanan Soal &amp; Kunci Jawaban</span>
+                      <Sparkles className="w-5 h-5 text-emerald-600" />
+                      <span>Tips Mengerjakan Soal</span>
                     </h2>
-                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                      Daftar nomor soal dan kunci jawaban resmi (KJ) disembunyikan dari tampilan siswa
-                      untuk menjaga kerahasiaan ujian. Guru dapat membuka pratinjau soal dan KJ melalui tombol{' '}
-                      <strong>Mode Guru</strong> menggunakan passcode resmi.
-                    </p>
+                    <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                      <li>• <strong>Pilihan Ganda &amp; Benar/Salah:</strong> Pilih satu jawaban paling tepat.</li>
+                      <li>• <strong>PG Kompleks (Kelas X):</strong> Perhatikan jumlah pilihan yang diminta (pilih 3 jawaban benar).</li>
+                      <li>• <strong>Isian Singkat:</strong> Tulis satu kata dengan huruf kecil atau angka sesuai petunjuk di soal.</li>
+                    </ul>
                   </div>
                 </div>
               </div>
@@ -1547,7 +1170,6 @@ export default function App() {
             const sebagianCount = activeRec.details.filter((d) => d.status === 'Sebagian').length;
             const salahCount = activeRec.details.filter((d) => d.status === 'Salah').length;
             const kosongCount = activeRec.details.filter((d) => d.status === 'Kosong').length;
-            const hasKeys = activeRec.details.some((d) => Boolean(d.correctAnswer));
 
             return (
               <div className="animate-pop space-y-6">
@@ -1756,16 +1378,9 @@ export default function App() {
                   </div>
 
                   <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-display font-bold text-lg text-slate-900">
-                        Rincian Jawaban{hasKeys ? ', Kunci Benar & Pembahasan' : ' Siswa'} ({activeRec.details.length} Soal)
-                      </h4>
-                      {!hasKeys && (
-                        <span className="text-xs font-semibold text-slate-500">
-                          Kunci jawaban (KJ) &amp; pembahasan rubrik hanya tersedia di Mode Guru.
-                        </span>
-                      )}
-                    </div>
+                    <h4 className="font-display font-bold text-lg text-slate-900">
+                      Rincian Jawaban Siswa ({activeRec.details.length} Soal)
+                    </h4>
 
                     <div className="space-y-3">
                       {activeRec.details.map((d) => {
@@ -1784,8 +1399,7 @@ export default function App() {
                           >
                             <div className="flex items-center justify-between gap-2 text-xs font-bold">
                               <span className="text-slate-600">
-                                Soal {d.no} · {d.trackLabel}
-                                {typeof d.pdfNumber === 'number' ? ` #${d.pdfNumber}` : ''} · {d.topic}
+                                Soal {d.no} · {d.trackLabel} · {d.topic}
                               </span>
                               <span
                                 className={
@@ -1802,23 +1416,10 @@ export default function App() {
                             <div className="text-sm font-semibold text-slate-900 whitespace-pre-line">
                               <MathText text={d.prompt} />
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700 pt-1">
-                              <div>
-                                <strong>Jawaban Siswa:</strong>{' '}
-                                <MathText text={d.studentAnswer} />
-                              </div>
-                              {d.correctAnswer && (
-                                <div className="text-emerald-800">
-                                  <strong>Kunci Benar:</strong>{' '}
-                                  <MathText text={d.correctAnswer} />
-                                </div>
-                              )}
+                            <div className="text-xs text-slate-700 pt-1">
+                              <strong>Jawaban Siswa:</strong>{' '}
+                              <MathText text={d.studentAnswer} />
                             </div>
-                            {d.rubricNote && (
-                              <div className="text-xs text-slate-600 bg-white/80 border border-slate-200 rounded-xl px-3 py-2">
-                                <strong>Pembahasan Rubrik:</strong> {d.rubricNote}
-                              </div>
-                            )}
                           </div>
                         );
                       })}
@@ -1879,158 +1480,6 @@ export default function App() {
           )}
         </div>
       </main>
-
-      {/* ==================== TEACHER PASSCODE MODAL ==================== */}
-      {showTeacherModal && phase !== 'exam' && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="teacher-modal-title"
-        >
-          <div className="animate-pop bg-white border-3 border-amber-300 rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-amber-100 border-2 border-amber-300 flex items-center justify-center text-amber-800">
-                  <KeyRound className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 id="teacher-modal-title" className="font-display text-xl font-bold text-slate-900">
-                    {teacherConfigured === false
-                      ? 'Atur Passcode Guru'
-                      : 'Masuk Mode Guru'}
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {teacherConfigured === false
-                      ? 'Belum ada passcode aktif. Buat passcode guru pertama kali.'
-                      : 'Masukkan passcode guru untuk membuka daftar soal & KJ.'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowTeacherModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
-                aria-label="Tutup"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {teacherConfigured === null ? (
-              <div className="py-4 text-center text-sm text-slate-600">
-                Memeriksa status akses guru...
-              </div>
-            ) : teacherConfigured === false ? (
-              <form onSubmit={(e) => void handleTeacherSetupSubmit(e)} className="space-y-4">
-                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-950 leading-relaxed">
-                  Passcode ini digunakan untuk mengunci Daftar Soal Pilihan dan Kunci Jawaban (KJ)
-                  agar hanya dapat diakses oleh guru.
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="teacher-passcode-setup"
-                    className="block text-xs font-bold text-slate-700 mb-1.5"
-                  >
-                    Buat Passcode Guru (minimal 4 karakter)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="teacher-passcode-setup"
-                      type={showPasscodeText ? 'text' : 'password'}
-                      value={passcodeInput}
-                      onChange={(e) => setPasscodeInput(e.target.value)}
-                      placeholder="Masukkan passcode baru..."
-                      autoFocus
-                      className="w-full px-4 py-3 pr-11 rounded-2xl border-2 border-sky-200 focus:border-sky-400 focus:outline-none text-sm font-semibold text-slate-900"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPasscodeText((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
-                      aria-label={showPasscodeText ? 'Sembunyikan passcode' : 'Tampilkan passcode'}
-                    >
-                      {showPasscodeText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="teacher-passcode-confirm"
-                    className="block text-xs font-bold text-slate-700 mb-1.5"
-                  >
-                    Ulangi Passcode Guru
-                  </label>
-                  <input
-                    id="teacher-passcode-confirm"
-                    type={showPasscodeText ? 'text' : 'password'}
-                    value={confirmPasscodeInput}
-                    onChange={(e) => setConfirmPasscodeInput(e.target.value)}
-                    placeholder="Ketik ulang passcode..."
-                    className="w-full px-4 py-3 rounded-2xl border-2 border-sky-200 focus:border-sky-400 focus:outline-none text-sm font-semibold text-slate-900"
-                  />
-                </div>
-
-                {teacherAuthError && (
-                  <p className="text-xs font-bold text-rose-600">{teacherAuthError}</p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isAuthenticatingTeacher}
-                  className="bouncy-btn w-full py-3.5 px-5 rounded-2xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 border-b-4 border-emerald-600 text-slate-950 font-display font-bold text-base cursor-pointer"
-                >
-                  {isAuthenticatingTeacher ? 'Menyimpan...' : 'Simpan & Buka Mode Guru'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={(e) => void handleTeacherLoginSubmit(e)} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="teacher-passcode-login"
-                    className="block text-xs font-bold text-slate-700 mb-1.5"
-                  >
-                    Passcode Guru {teacherEnvConfigured ? '(Dikelola dari Secrets)' : ''}
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="teacher-passcode-login"
-                      type={showPasscodeText ? 'text' : 'password'}
-                      value={passcodeInput}
-                      onChange={(e) => setPasscodeInput(e.target.value)}
-                      placeholder="Masukkan passcode guru..."
-                      autoFocus
-                      className="w-full px-4 py-3 pr-11 rounded-2xl border-2 border-sky-200 focus:border-sky-400 focus:outline-none text-sm font-semibold text-slate-900"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPasscodeText((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
-                      aria-label={showPasscodeText ? 'Sembunyikan passcode' : 'Tampilkan passcode'}
-                    >
-                      {showPasscodeText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {teacherAuthError && (
-                  <p className="text-xs font-bold text-rose-600">{teacherAuthError}</p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isAuthenticatingTeacher}
-                  className="bouncy-btn w-full py-3.5 px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 border-b-4 border-amber-600 text-slate-950 font-display font-bold text-base cursor-pointer"
-                >
-                  {isAuthenticatingTeacher ? 'Memverifikasi...' : 'Buka Daftar Soal & KJ'}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* ==================== ANTI-CHEAT POP-UP MODAL ==================== */}
       {showWarningModal && phase === 'exam' && (

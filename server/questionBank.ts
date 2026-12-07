@@ -234,11 +234,11 @@ export const ALL_ECONOMY_QUESTIONS: TeacherQuestionItem[] = [
     prompt:
       'Look at the following economic data (in billions):\n• Labor wages: Rp 2.500,00\n• Land rent: Rp 1.200,00\n• Investment: Rp 3.000,00\n• Profit: Rp 1.800,00\n• Interest on capital: Rp 700,00\n• Consumption: Rp 2.800,00\n\nThe national income using the income approach is … .',
     options: [
-      { id: 'A', text: 'Rp 5.500,00 billion' },
-      { id: 'B', text: 'Rp 6.000,00 billion' },
-      { id: 'C', text: 'Rp 6.200,00 billion' },
-      { id: 'D', text: 'Rp 8.200,00 billion' },
-      { id: 'E', text: 'Rp 12.000,00 billion' },
+      { id: 'A', text: 'Rp 5.500,00 million' },
+      { id: 'B', text: 'Rp 6.000,00 million' },
+      { id: 'C', text: 'Rp 6.200,00 million' },
+      { id: 'D', text: 'Rp 8.200,00 million' },
+      { id: 'E', text: 'Rp 12.000,00 million' },
     ],
     correctOptionIds: ['C'],
     rubricNote: 'Kunci: C. Y = w + r + i + p = 2.500 + 1.200 + 700 + 1.800 = Rp 6.200,00.',
@@ -530,7 +530,6 @@ export const ALL_ECONOMY_QUESTIONS: TeacherQuestionItem[] = [
     type: 'benar_salah',
     selectCount: 1,
     topic: 'Setengah Menganggur (Benar/Salah)',
-    stimulus: STIMULUS_XI_PERSEBARAN_18,
     prompt: 'Seorang pengemudi ojek daring bekerja 20 jam per minggu dan masih ingin menambah jam kerjanya. Ia termasuk setengah menganggur (underemployment) karena bekerja kurang dari 35 jam per minggu.',
     options: [
       { id: 'A', text: 'Benar' },
@@ -546,7 +545,6 @@ export const ALL_ECONOMY_QUESTIONS: TeacherQuestionItem[] = [
     type: 'benar_salah',
     selectCount: 1,
     topic: 'Tingkat Pengangguran Terbuka (Benar/Salah)',
-    stimulus: STIMULUS_XI_PERSEBARAN_18,
     prompt:
       'Angkatan kerja Kota Makmur berjumlah 2.000.000 orang, dengan 120.000 orang di antaranya penganggur terbuka. Dengan rumus TPT = \\frac{Penganggur\\ terbuka}{Angkatan\\ kerja} \\times 100%, tingkat pengangguran terbuka Kota Makmur adalah 6%.',
     options: [
